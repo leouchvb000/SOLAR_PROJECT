@@ -1,0 +1,40 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>PV Panel Fault Monitor</title>
+<style>
+:root{--bg:#f4f1ea;--c:#fffdf8;--ink:#1d2320;--m:#6b726c;--l:#ddd7c9;--a:#c2410c;--Normal:#15803d;--Low:#a16207;--Moderate:#c2410c;--Critical:#b91c1c;--Unknown:#6b726c}
+@media(prefers-color-scheme:dark){:root{--bg:#101412;--c:#171c19;--ink:#e8ece6;--m:#8b948c;--l:#2a322d;--a:#fb923c;--Normal:#4ade80;--Low:#facc15;--Moderate:#fb923c;--Critical:#f87171;--Unknown:#8b948c}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+.w{max-width:980px;margin:auto;padding:20px 16px}h1{font:700 26px Georgia,serif;margin:0}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}@media(max-width:720px){.g{grid-template-columns:1fr}}
+.c{background:var(--c);border:1px solid var(--l);border-radius:10px;padding:16px}.m{color:var(--m);font-size:13px}
+.big{font:700 30px Georgia,serif}.pill{padding:3px 12px;border-radius:99px;color:#fff;font:700 13px system-ui}
+.kv{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}.kv div{background:var(--bg);border-radius:8px;padding:8px}.kv b{display:block;font-size:18px}
+#al{display:none;background:var(--Critical);color:#fff;border-radius:10px;padding:10px 14px;margin-top:14px;font-weight:700}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:6px;border-bottom:1px solid var(--l)}.sc{overflow-x:auto}
+canvas{width:100%;height:180px}
+</style></head><body><div class="w">
+<h1>PV Panel Fault Monitor</h1><div class="m" id="st">Connecting…</div>
+<div id="al"></div>
+<div class="g"><div class="c" id="now">No data yet.</div>
+<div class="c"><b>Actual vs expected power (W)</b> <span class="m">· solid = actual, dashed = expected</span><canvas id="cv"></canvas></div></div>
+<div class="c sc" style="margin-top:14px"><b>Recent readings</b><div id="tb"></div></div></div>
+<script>
+const col=s=>getComputedStyle(document.documentElement).getPropertyValue("--"+s).trim();
+const f=(v,n=1)=>(+v).toFixed(n);
+async function load(){try{const r=await (await fetch("/api/readings?limit=60")).json();
+ document.getElementById("st").textContent="Updated "+new Date().toLocaleTimeString()+" · refreshes every 5 s";
+ if(!r.length)return;const l=r[0],al=document.getElementById("al");
+ al.style.display=l.alert?"block":"none";al.textContent=l.alert?`ALERT: ${l.fault} detected (${l.severity} severity). ${f(l.power_loss_pct,0)}% below expected output.`:"";
+ document.getElementById("now").innerHTML=`<div class="m">LATEST · ${l.device_id} · ${l.health}</div><div class="big">${l.fault}</div>
+ <span class="pill" style="background:${col(l.severity)}">${l.severity} severity</span>
+ <span class="m"> confidence ${f(l.confidence*100,0)}%${l.low_light?" · low light, treat with caution":""}</span>
+ <div class="kv"><div>Voltage<b>${f(l.voltage,2)} V</b></div><div>Current<b>${f(l.current*1000,0)} mA</b></div><div>Irradiance<b>${f(l.irradiance,0)} W/m²</b></div><div>Panel temp<b>${f(l.temperature)} °C</b></div></div>
+ <div class="kv"><div>Actual<b>${f(l.power_w,2)} W</b></div><div>Expected<b>${f(l.expected_power_w,2)} W</b></div><div>Power loss<b>${f(l.power_loss_pct,0)}%</b></div><div> </div></div>`;
+ document.getElementById("tb").innerHTML="<table><tr><th>Time</th><th>V</th><th>I (mA)</th><th>G</th><th>T</th><th>Actual W</th><th>Expected W</th><th>Fault</th><th>Severity</th></tr>"+r.slice(0,15).map(x=>`<tr><td>${new Date(x.created_at).toLocaleTimeString()}</td><td>${f(x.voltage,2)}</td><td>${f(x.current*1000,0)}</td><td>${f(x.irradiance,0)}</td><td>${f(x.temperature)}</td><td>${f(x.power_w,2)}</td><td>${f(x.expected_power_w,2)}</td><td>${x.fault}</td><td style="color:${col(x.severity)}">${x.severity}</td></tr>`).join("")+"</table>";
+ const c=document.getElementById("cv"),d=c.getContext("2d");c.width=c.clientWidth*2;c.height=360;d.clearRect(0,0,c.width,c.height);
+ const a=r.map(x=>+x.power_w).reverse(),e=r.map(x=>+x.expected_power_w).reverse(),mx=Math.max(...a,...e,1);
+ const line=(p,color,dash)=>{d.strokeStyle=color;d.lineWidth=3;d.setLineDash(dash);d.beginPath();p.forEach((v,i)=>{const X=i/Math.max(p.length-1,1)*(c.width-20)+10,Y=c.height-15-v/mx*(c.height-30);i?d.lineTo(X,Y):d.moveTo(X,Y)});d.stroke()};
+ line(e,col("m"),[10,8]);line(a,col("a"),[]);
+}catch(e){document.getElementById("st").textContent="Cannot reach API"}}
+load();setInterval(load,5000);
+</script></body></html>
