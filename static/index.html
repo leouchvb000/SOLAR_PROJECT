@@ -76,7 +76,7 @@ footer{padding:22px 0 40px;color:var(--slate);font-size:13px}
 <footer><div class="wrap">Fault type comes from a random forest model. Severity compares measured power with the power expected at the same sunlight and temperature. Updates every 5 seconds.</div></footer>
 <script>
 const $=id=>document.getElementById(id),css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-const ACT={"No Fault":"The panel is working as expected.","Dust":"Clean the panel surface.","Degradation":"Compare with earlier readings and plan a replacement if output keeps dropping.","Hotspot":"Check the cells for cracks or shading and inspect the bypass diodes.","PID":"Check grounding and string voltage. This needs a professional.","Partial Shading":"Remove whatever is shading the panel, such as trees or objects.","Open Circuit":"Check the wiring, connectors and junction box.","Short Circuit":"Disconnect the panel and inspect the wiring and diodes now.","Insufficient light":"It is too dark to assess the panel."};
+let ACT={"No Fault":"The panel is working as expected.","Dust":"Clean the panel surface.","Degradation":"Compare with earlier readings and plan a replacement if output keeps dropping.","Hotspot":"Check the cells for cracks or shading and inspect the bypass diodes.","PID":"Check grounding and string voltage. This needs a professional.","Partial Shading":"Remove whatever is shading the panel, such as trees or objects.","Open Circuit":"Check the wiring, connectors and junction box.","Short Circuit":"Disconnect the panel and inspect the wiring and diodes now.","Insufficient light":"It is too dark to assess the panel."};
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const f=(v,n=1)=>Number.isFinite(+v)?(+v).toFixed(n):"-";
 const sevVar=s=>`var(--${["Normal","Low","Moderate","Critical"].includes(s)?s:"Unknown"})`;
@@ -87,7 +87,7 @@ function hero(l){
  $("dev").textContent="Device "+l.device_id;$("fault").textContent=l.fault;
  const chip=$("sev");chip.hidden=false;chip.textContent=l.severity==="Unknown"?"Not assessed":l.severity+" severity";
  $("conf").textContent=l.severity==="Unknown"?"":"Model confidence "+f(l.confidence*100,0)+"%"+(l.low_light?", low light":"");
- $("action").textContent=ACT[l.fault]||"";
+ $("action").textContent=ACT[l.fault]||"Inspect the panel and compare with earlier readings.";
  const a=+l.power_w,e=+l.expected_power_w,ratio=e>0?Math.min(a/e,1):0;
  $("pw").textContent=f(a,2)+" W";$("fill").style.width=(ratio*100)+"%";$("exp").textContent=f(e,2)+" W expected";
  $("lost").textContent=l.severity==="Unknown"?"No assessment in the dark":(+l.power_loss_pct<1?"At expected output":f(l.power_loss_pct,0)+"% below expected");
@@ -111,6 +111,7 @@ function strip(){$("strip").innerHTML=rows.slice().reverse().map(q=>`<i style="-
 function table(){if(!rows.length){$("log").innerHTML='<div class="empty">No readings yet.</div>';return}
  $("log").innerHTML="<table><thead><tr><th>Time</th><th>Fault</th><th>Severity</th><th>Loss</th><th>Actual W</th><th>Expected W</th><th>Volt</th><th>mA</th><th>W/m²</th><th>°C</th></tr></thead><tbody>"+
  rows.slice(0,15).map(q=>`<tr><td>${new Date(q.created_at).toLocaleTimeString()}</td><td>${esc(q.fault)}</td><td><span class="chip" style="--sev:${sevVar(q.severity)}">${esc(q.severity)}</span></td><td>${f(q.power_loss_pct,0)}%</td><td>${f(q.power_w,2)}</td><td>${f(q.expected_power_w,2)}</td><td>${f(q.voltage,2)}</td><td>${f(q.current*1000,0)}</td><td>${f(q.irradiance,0)}</td><td>${f(q.temperature,1)}</td></tr>`).join("")+"</tbody></table>"}
+async function loadFaults(){try{const r=await fetch("/api/faults");if(r.ok)ACT={...ACT,...await r.json()}}catch(e){}}
 async function load(){try{const r=await fetch("/api/readings?limit=120");if(!r.ok)throw 0;rows=await r.json();
  if(!rows.length){$("livetxt").textContent="Connected, waiting for the first reading";$("live").className="live ok";return}
  hero(rows[0]);live(rows[0]);chart();strip();table();
@@ -118,5 +119,5 @@ async function load(){try{const r=await fetch("/api/readings?limit=120");if(!r.o
 $("csv").onclick=()=>{if(!rows.length)return;const h=["created_at","device_id","fault","severity","power_loss_pct","power_w","expected_power_w","voltage","current","irradiance","temperature","confidence"];
  const t=[h.join(",")].concat(rows.map(q=>h.map(k=>JSON.stringify(q[k]??"")).join(","))).join("\n");
  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([t],{type:"text/csv"}));a.download="pv_readings.csv";a.click();URL.revokeObjectURL(a.href)};
-addEventListener("resize",chart);load();setInterval(load,5000);
+addEventListener("resize",chart);loadFaults().then(load);setInterval(load,5000);
 </script></body></html>

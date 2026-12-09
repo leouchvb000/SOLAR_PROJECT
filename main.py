@@ -1,15 +1,18 @@
 import os, sqlite3, time
+from urllib.parse import urlparse
 from pathlib import Path
 import httpx, joblib
 from fastapi import FastAPI, Header, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, model_validator
-from pvml import predict
+from pvml import predict, ACTIONS, advice
 
 API_KEY = os.getenv("API_KEY", "change-me")
-SB_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
-SB_KEY = os.getenv("SUPABASE_SERVICE_KEY", "")
+SB_URL = os.getenv("SUPABASE_URL", "").strip().strip("\"'").rstrip("/")
+if SB_URL.endswith("/rest/v1"):
+    SB_URL = SB_URL[: -len("/rest/v1")]
+SB_KEY = os.getenv("SUPABASE_SERVICE_KEY", "").strip().strip("\"'")
 ALERT_MIN = os.getenv("ALERT_MIN_SEVERITY", "Low")   # alert when a fault is found or severity reaches this level
 LUX_PER_WM2 = float(os.getenv("LUX_PER_WM2", "120"))  # sunlight approx; calibrate against a reference cell
 model = joblib.load(Path(__file__).parent / "model.joblib")
@@ -34,7 +37,8 @@ def save(row):
     if SB_URL:
         r = httpx.post(f"{SB_URL}/rest/v1/readings", json=row, timeout=10,
                        headers=sb_headers({"Prefer": "return=minimal"}))
-        r.raise_for_status()
+        if r.status_code >= 300:
+            raise HTTPException(502, f"Supabase returned {r.status_code}: {r.text[:200]}")
     else:
         row = {**row, "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
         db.execute(f"insert into readings ({','.join(COLS)}) values ({','.join('?'*len(COLS))})", [row.get(c) for c in COLS])
@@ -44,8 +48,13 @@ def fetch(limit):
     if SB_URL:
         r = httpx.get(f"{SB_URL}/rest/v1/readings", timeout=10, params={"order": "created_at.desc", "limit": limit},
                       headers=sb_headers())
-        r.raise_for_status()
-        return r.json()
+        if r.status_code >= 300:
+            raise HTTPException(502, f"Supabase returned {r.status_code}: {r.text[:200]}")
+        try:
+            return r.json()
+        except ValueError:
+            raise HTTPException(502, "Supabase did not return JSON. SUPABASE_URL must look like "
+                                     f"https://<project-ref>.supabase.co (host now: {urlparse(SB_URL).netloc}). Got: {r.text[:100]!r}")
     cur = db.execute(f"select id,{','.join(COLS)} from readings order by id desc limit ?", (limit,))
     return [dict(zip(["id"] + COLS, x)) for x in cur.fetchall()]
 
@@ -99,9 +108,22 @@ def predict_only(r: Reading):
 def readings(limit: int = Query(100, le=1000)):
     return fetch(limit)
 
+@app.get("/api/faults")
+def faults():
+    """Every fault class the loaded model knows, with its advice text. The dashboard reads this."""
+    return {str(c): advice(str(c)) for c in model.classes_} | {"Insufficient light": "It is too dark to assess the panel."}
+
 @app.get("/api/health")
 def health():
-    return {"ok": True, "storage": "supabase" if SB_URL else "sqlite"}
+    out = {"ok": True, "storage": "supabase" if SB_URL else "sqlite"}
+    if SB_URL:
+        out["supabase_host"] = urlparse(SB_URL).netloc      # host only, never the key
+        try:
+            fetch(1)
+            out["db"] = "ok"
+        except Exception as e:
+            out["db"] = f"error: {getattr(e, 'detail', e)}"[:300]
+    return out
 
 app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
 

@@ -1,4 +1,5 @@
 """Shared ML logic: features, prediction, severity."""
+import json, os
 import numpy as np
 
 PMAX, VOC, ISC, GAMMA = 10.0, 21.98, 0.58, -0.0034   # MxP32c10 label values
@@ -13,6 +14,10 @@ def make_features(V, I, G, T):
     VR = V / VOC
     IR = I / np.maximum(ISC * G / 1000, 0.01)
     return np.c_[V, I, G, T, P, VR, IR, PR]
+
+
+def advice(fault):
+    return ACTIONS.get(fault, DEFAULT_ACTION)
 
 
 def expected_power(G, T):
@@ -43,6 +48,13 @@ ACTIONS = {
     "Open Circuit": "Check wiring, connectors and junction box.",
     "Short Circuit": "Disconnect and inspect wiring and diodes now.",
 }
+
+_AF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "actions.json")
+if os.path.exists(_AF):                       # your own advice text for new fault classes: {"Fault name": "advice"}
+    with open(_AF, encoding="utf-8") as _f:
+        ACTIONS.update(json.load(_f))
+DEFAULT_ACTION = "Inspect the panel and compare the readings with earlier healthy ones."
+
 
 
 def loss_pct(V, I, G, T):
@@ -86,6 +98,6 @@ def predict(model, V, I, G, T, alert_min="Low", sev_model=None):
         "expected_power_w": round(p_exp, 3),
         "low_light": bool(G < 100),
         "alert": bool(fault != "No Fault" or RANK[sev] >= RANK.get(alert_min, 1)),
-        "action": ACTIONS[fault],
+        "action": advice(fault),
         "probabilities": {str(c): round(float(p), 3) for c, p in zip(model.classes_, proba)},
     }

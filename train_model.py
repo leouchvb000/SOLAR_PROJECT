@@ -27,6 +27,13 @@ if a.own:
     w.append(np.full(len(own), 3.0))
     print(f"own rows used: {len(own)}")
 X, y, w = np.vstack(X), np.concatenate(y), np.concatenate(w)
+names, counts = np.unique(y, return_counts=True)
+print("Rows per fault class:", dict(zip(names, counts.tolist())))
+for n_, c_ in zip(names, counts):
+    if c_ < 2: print(f"  ! '{n_}' has only {c_} row: dropped (need at least 2, ideally 100+)")
+    elif c_ < 30: print(f"  ! '{n_}' has only {c_} rows: the model will be unreliable for it (aim for 100+)")
+keep = np.isin(y, names[counts >= 2])
+X, y, w = X[keep], y[keep], w[keep]
 Xtr, Xte, ytr, yte, wtr, _ = train_test_split(X, y, w, test_size=0.2, random_state=0, stratify=y)
 rf = RandomForestClassifier(n_estimators=200, min_samples_leaf=3, random_state=0, n_jobs=-1)
 rf.fit(Xtr, ytr, sample_weight=wtr)
